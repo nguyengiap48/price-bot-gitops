@@ -1,0 +1,33 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: price-bot-crawler
+  labels:
+    app: price-bot-crawler
+    {{- include "price-bot.labels" . | nindent 4 }}
+spec:
+  schedule: {{ .Values.crawler.schedule | quote }}
+  # Không chạy chồng chéo nếu phiên cào trước đó chưa kết thúc
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 300
+      template:
+        metadata:
+          labels:
+            app: price-bot-crawler
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: worker
+              image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+              imagePullPolicy: {{ .Values.image.pullPolicy }}
+              command: ["python", "-m", "app.worker"]
+              envFrom:
+                - secretRef:
+                    name: {{ .Values.secretName }}
+              resources:
+                {{- toYaml .Values.crawler.resources | nindent 16 }}

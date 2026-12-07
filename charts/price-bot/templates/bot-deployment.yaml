@@ -1,0 +1,30 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: price-bot
+  labels:
+    app: price-bot
+    {{- include "price-bot.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.bot.replicas }}
+  # Dùng Recreate cho chế độ Long Polling để dừng Pod cũ trước khi bật Pod mới, tránh lỗi trùng kết nối Telegram
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: price-bot
+  template:
+    metadata:
+      labels:
+        app: price-bot
+    spec:
+      containers:
+        - name: bot
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["python", "-m", "app.main"]
+          envFrom:
+            - secretRef:
+                name: {{ .Values.secretName }}
+          resources:
+            {{- toYaml .Values.bot.resources | nindent 12 }}

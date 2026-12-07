@@ -1,0 +1,19 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: price-bot
+  namespace: argocd
+spec:
+  project: default
+  source:
+    # Thay <GITHUB_USERNAME> bằng username GitHub của bạn trước khi kubectl apply
+    repoURL: https://github.com/nguyengiap48/price-bot-gitops.git
+    targetRevision: main
+    path: charts/price-bot
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: price-bot
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
