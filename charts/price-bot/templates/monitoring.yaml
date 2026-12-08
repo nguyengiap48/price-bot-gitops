@@ -1,0 +1,41 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: price-bot-metrics
+  labels:
+    release: monitoring
+spec:
+  selector:
+    matchExpressions:
+      - key: app
+        operator: In
+        values: ["price-bot", "pushgateway"]
+  endpoints:
+    - port: http-metrics
+      interval: 30s
+      honorLabels: true
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: price-bot-alerts
+  labels:
+    release: monitoring
+spec:
+  groups:
+    - name: price-bot-business.rules
+      rules:
+        - alert: CrawlerSourceFailed
+          expr: crawler_scrape_success == 0
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Nguồn cào {{ $labels.source }} đang bị lỗi (trả về 0 kết quả) quá 15 phút"
+        - alert: CrawlerStoppedRunning
+          expr: (time() - crawler_last_run_timestamp_seconds) > 1800
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Crawler CronJob đã không chạy trong hơn 30 phút"
