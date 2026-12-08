@@ -1,7 +1,7 @@
 # Giá trị repository & tag sẽ được GitHub Actions bên price-bot-app tự động cập nhật ngay lần push đầu tiên
 image:
   repository: ghcr.io/nguyengiap48/price-bot-app
-  tag: 14be2ed
+  tag: a8948c2
   pullPolicy: IfNotPresent
 
 # Tên Kubernetes Secret đã tạo thủ công trong namespace price-bot
