@@ -31,7 +31,7 @@ spec:
           labels:
             severity: warning
           annotations:
-            summary: "Nguồn cào {{ $labels.source }} đang bị lỗi (trả về 0 kết quả) quá 15 phút"
+            summary: "Nguồn cào {{ `{{ $labels.source }}` }} đang bị lỗi (trả về 0 kết quả) quá 15 phút"
         - alert: CrawlerStoppedRunning
           expr: (time() - crawler_last_run_timestamp_seconds) > 1800
           for: 5m
