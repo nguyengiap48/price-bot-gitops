@@ -74,3 +74,36 @@ redisQueue:
     limits:
       cpu: "100m"
       memory: "96Mi"
+
+# FastAPI phục vụ website (python -m app.api, cổng 8080)
+api:
+  enabled: false   # bật sau khi image app có app.api đã được build
+  replicas: 1
+  resources:
+    requests:
+      cpu: "50m"
+      memory: "128Mi"
+    limits:
+      cpu: "300m"
+      memory: "256Mi"
+
+# Giao diện React (nginx, cổng 8080). CI tự cập nhật web.image.tag
+web:
+  enabled: false   # bật sau khi CI đã build image price-bot-web
+  image:
+    repository: ghcr.io/nguyengiap48/price-bot-web
+    tag: pending
+  resources:
+    requests:
+      cpu: "10m"
+      memory: "32Mi"
+    limits:
+      cpu: "100m"
+      memory: "64Mi"
+
+# Ingress-NGINX: /api -> api, / -> web
+ingress:
+  enabled: false
+  className: nginx
+  host: pricebot.local
+  tls: {}   # ví dụ { secretName: pricebot-tls } khi có cert-manager

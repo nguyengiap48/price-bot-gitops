@@ -1,0 +1,70 @@
+{{- if .Values.api.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: price-bot-api
+  labels:
+    app: price-bot-api
+    {{- include "price-bot.labels" . | nindent 4 }}
+spec:
+  ports:
+    # Tên http-metrics để ServiceMonitor hiện có scrape /metrics; Ingress trỏ tới cổng 8080 này.
+    - name: http-metrics
+      port: 8080
+      targetPort: 8080
+  selector:
+    app: price-bot-api
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: price-bot-api
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+  labels:
+    app: price-bot-api
+    {{- include "price-bot.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.api.replicas }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app: price-bot-api
+  template:
+    metadata:
+      labels:
+        app: price-bot-api
+    spec:
+      containers:
+        - name: api
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["python", "-m", "app.api"]
+          ports:
+            - containerPort: 8080
+              name: http
+          envFrom:
+            - secretRef:
+                name: {{ .Values.secretName }}
+          env:
+            - name: ENV
+              value: {{ .Values.env | quote }}
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          resources:
+            {{- toYaml .Values.api.resources | nindent 12 }}
+{{- end }}
