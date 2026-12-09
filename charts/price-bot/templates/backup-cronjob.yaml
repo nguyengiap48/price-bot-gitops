@@ -1,0 +1,56 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: postgres-backup-s3
+spec:
+  schedule: "0 19 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: pg-backup
+              image: postgres:16-alpine
+              envFrom:
+                - secretRef:
+                    name: { { .Values.secretName } }
+                - secretRef:
+                    name: s3-backup-secret
+              env:
+                - name: AWS_DEFAULT_REGION
+                  value: "us-east-1"
+                - name: AWS_REQUEST_CHECKSUM_CALCULATION
+                  value: "when_required"
+                - name: AWS_RESPONSE_CHECKSUM_VALIDATION
+                  value: "when_required"
+              command:
+                - /bin/sh
+                - -ec
+                - |
+                  apk add --no-cache aws-cli >/dev/null
+                  TIMESTAMP=$(date +"%Y%m%d-%H%M%S")
+                  FILE="pricebot-${TIMESTAMP}.sql.gz"
+
+                  echo "Đang kiểm tra / tạo bucket ${S3_BUCKET}..."
+                  aws s3 mb "s3://${S3_BUCKET}" --endpoint-url "${S3_ENDPOINT}" 2>/dev/null || true
+
+                  echo "Đang dump database ${POSTGRES_DB}..."
+                  PGPASSWORD="${POSTGRES_PASSWORD}" pg_dump -h postgres -U "${POSTGRES_USER}" "${POSTGRES_DB}" | gzip > "/tmp/${FILE}"
+
+                  echo "Đang tải ${FILE} lên MinIO (${S3_ENDPOINT})..."
+                  aws s3 cp "/tmp/${FILE}" "s3://${S3_BUCKET}/daily/${FILE}" --endpoint-url "${S3_ENDPOINT}"
+
+                  echo "Danh sách bản backup hiện có trên S3:"
+                  aws s3 ls "s3://${S3_BUCKET}/daily/" --endpoint-url "${S3_ENDPOINT}"
+              resources:
+                requests:
+                  cpu: "50m"
+                  memory: "128Mi"
+                limits:
+                  cpu: "300m"
+                  memory: "256Mi"
