@@ -2,6 +2,8 @@ apiVersion: v1
 kind: Service
 metadata:
   name: redis
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
   labels:
     app: redis
     {{- include "price-bot.labels" . | nindent 4 }}
@@ -17,6 +19,8 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: redis
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
   labels:
     app: redis
     {{- include "price-bot.labels" . | nindent 4 }}

@@ -1,0 +1,96 @@
+"""Kiểm tra chart price-bot sau khi render bằng helm template.
+
+Chạy: python scripts/check_chart.py   (cần Docker để chạy image alpine/helm)
+"""
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parent.parent
+HELM_IMAGE = "alpine/helm:3.16.3"
+WAVE = "argocd.argoproj.io/sync-wave"
+HOOK = "argocd.argoproj.io/hook"
+
+
+def helm(*args: str) -> str:
+    env = {**os.environ, "MSYS_NO_PATHCONV": "1"}
+    cmd = ["docker", "run", "--rm", "-v", f"{ROOT}:/w", "-w", "/w", HELM_IMAGE, *args]
+    return subprocess.run(cmd, check=True, capture_output=True, text=True, encoding="utf-8", env=env).stdout
+
+
+def render(*sets: str) -> dict[tuple[str, str], dict]:
+    args = ["template", "t", "charts/price-bot"]
+    for s in sets:
+        args += ["--set", s]
+    docs = [d for d in yaml.safe_load_all(helm(*args)) if d]
+    return {(d["kind"], d["metadata"]["name"]): d for d in docs}
+
+
+def annotations(doc: dict) -> dict:
+    return doc["metadata"].get("annotations") or {}
+
+
+def main() -> int:
+    sys.stdout.reconfigure(encoding="utf-8")
+    failures: list[str] = []
+
+    def expect(cond: bool, msg: str) -> None:
+        if not cond:
+            failures.append(msg)
+
+    helm("lint", "charts/price-bot")
+
+    off = render()
+    expect(("Job", "price-bot-migrate") not in off, "migrate Job phải tắt khi migrations.enabled=false")
+    for kind, name in [("Deployment", "price-bot-api"), ("Deployment", "price-bot-web"), ("Ingress", "price-bot")]:
+        expect((kind, name) not in off, f"{kind}/{name} phải tắt mặc định")
+
+    on = render("migrations.enabled=true", "api.enabled=true", "web.enabled=true", "ingress.enabled=true")
+
+    for key in [("Service", "postgres"), ("StatefulSet", "postgres"), ("Service", "redis"), ("Deployment", "redis"),
+                ("Service", "redis-queue"), ("StatefulSet", "redis-queue")]:
+        expect(key in on and annotations(on[key]).get(WAVE) == "-1", f"{key} phải có sync-wave -1")
+
+    job = on.get(("Job", "price-bot-migrate"))
+    expect(job is not None, "thiếu Job price-bot-migrate")
+    if job:
+        a = annotations(job)
+        expect(a.get(HOOK) == "Sync" and a.get(WAVE) == "0", "Job migrate phải là hook Sync, wave 0")
+        expect(job["spec"]["template"]["spec"]["containers"][0]["command"] == ["alembic", "upgrade", "head"],
+               "Job migrate phải chạy alembic upgrade head")
+
+    for key in [("Deployment", "price-bot"), ("CronJob", "price-bot-crawler"),
+                ("Deployment", "price-bot-api"), ("Deployment", "price-bot-web")]:
+        expect(key in on and annotations(on[key]).get(WAVE) == "1", f"{key} phải có sync-wave 1")
+
+    rq = on.get(("StatefulSet", "redis-queue"))
+    if rq:
+        cmd = " ".join(rq["spec"]["template"]["spec"]["containers"][0]["command"])
+        for flag in ["--appendonly yes", "--maxmemory 64mb", "--maxmemory-policy noeviction"]:
+            expect(flag in cmd, f"redis-queue thiếu {flag}")
+
+    ing = on.get(("Ingress", "price-bot"))
+    expect(ing is not None, "thiếu Ingress price-bot")
+    if ing:
+        paths = {p["path"]: p["backend"]["service"]["name"] for p in ing["spec"]["rules"][0]["http"]["paths"]}
+        expect(paths == {"/api": "price-bot-api", "/": "price-bot-web"}, f"Ingress paths sai: {paths}")
+
+    api_svc = on.get(("Service", "price-bot-api"))
+    expect(api_svc is not None and api_svc["spec"]["ports"][0]["name"] == "http-metrics",
+           "Service price-bot-api phải có cổng http-metrics")
+
+    sm = on.get(("ServiceMonitor", "price-bot-metrics"))
+    expect(sm is not None and "price-bot-api" in sm["spec"]["selector"]["matchExpressions"][0]["values"],
+           "ServiceMonitor phải chọn price-bot-api")
+
+    for f in failures:
+        print("FAIL:", f)
+    print("OK" if not failures else f"{len(failures)} lỗi")
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

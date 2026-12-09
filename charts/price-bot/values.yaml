@@ -47,3 +47,30 @@ redis:
     limits:
       cpu: "150m"
       memory: "128Mi"
+
+# Môi trường chạy (dev trên cụm VM; prod khi lên VPS)
+env: dev
+
+# Job chạy Alembic (hook Sync của ArgoCD, wave 0: sau Postgres, trước ứng dụng)
+migrations:
+  enabled: false   # bật sau khi image app có Alembic đã được build
+  resources:
+    requests:
+      cpu: "50m"
+      memory: "128Mi"
+    limits:
+      cpu: "300m"
+      memory: "256Mi"
+
+# Redis riêng làm hàng đợi: có persistence (AOF), không tự xóa dữ liệu khi đầy
+redisQueue:
+  image: redis:7-alpine
+  storage: 256Mi
+  maxmemory: 64mb
+  resources:
+    requests:
+      cpu: "25m"
+      memory: "48Mi"
+    limits:
+      cpu: "100m"
+      memory: "96Mi"

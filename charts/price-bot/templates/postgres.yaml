@@ -2,6 +2,8 @@ apiVersion: v1
 kind: Service
 metadata:
   name: postgres
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
   labels:
     app: postgres
     {{- include "price-bot.labels" . | nindent 4 }}
@@ -17,6 +19,8 @@ apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: postgres
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
   labels:
     app: postgres
     {{- include "price-bot.labels" . | nindent 4 }}

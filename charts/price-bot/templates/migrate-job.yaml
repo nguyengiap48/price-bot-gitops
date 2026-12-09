@@ -1,0 +1,35 @@
+{{- if .Values.migrations.enabled }}
+# Chạy Alembic trước khi cập nhật ứng dụng.
+# Thứ tự sync: Postgres/Redis (wave -1) -> Job này (hook Sync, wave 0) -> bot/crawler/api/web (wave 1).
+# Không dùng PreSync vì trên cụm mới tinh PreSync chạy trước khi Postgres được tạo.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: price-bot-migrate
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "0"
+  labels:
+    app: price-bot-migrate
+    {{- include "price-bot.labels" . | nindent 4 }}
+spec:
+  backoffLimit: 6
+  activeDeadlineSeconds: 600
+  template:
+    metadata:
+      labels:
+        app: price-bot-migrate
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: migrate
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["alembic", "upgrade", "head"]
+          envFrom:
+            - secretRef:
+                name: {{ .Values.secretName }}
+          resources:
+            {{- toYaml .Values.migrations.resources | nindent 12 }}
+{{- end }}
