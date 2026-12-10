@@ -1,0 +1,57 @@
+{{- if .Values.notifier.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: price-bot-notifier
+  labels:
+    app: price-bot-notifier
+    {{- include "price-bot.labels" . | nindent 4 }}
+spec:
+  # Chỉ để ServiceMonitor scrape /metrics của notifier
+  ports:
+    - name: http-metrics
+      port: 8000
+      targetPort: 8000
+  selector:
+    app: price-bot-notifier
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: price-bot-notifier
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+  labels:
+    app: price-bot-notifier
+    {{- include "price-bot.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  # Giới hạn tốc độ Telegram tính trong một tiến trình: không để 2 notifier cùng gửi lúc rollout
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: price-bot-notifier
+  template:
+    metadata:
+      labels:
+        app: price-bot-notifier
+    spec:
+      # Tin đang gửi dở chưa ack sẽ được nhận lại (XAUTOCLAIM) sau khi pod mới lên
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: notifier
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["python", "-m", "app.notifier"]
+          ports:
+            - containerPort: 8000
+              name: http-metrics
+          envFrom:
+            - secretRef:
+                name: {{ .Values.secretName }}
+          env:
+            {{- include "price-bot.queueEnv" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.notifier.resources | nindent 12 }}
+{{- end }}

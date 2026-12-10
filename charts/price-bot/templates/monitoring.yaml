@@ -9,7 +9,7 @@ spec:
     matchExpressions:
       - key: app
         operator: In
-        values: ["price-bot", "pushgateway", "price-bot-api", "price-bot-product-worker"]
+        values: ["price-bot", "pushgateway", "price-bot-api", "price-bot-product-worker", "price-bot-notifier"]
   endpoints:
     - port: http-metrics
       interval: 30s
@@ -72,3 +72,13 @@ spec:
             severity: critical
           annotations:
             summary: "Scheduler sản phẩm đã không chạy trong hơn 30 phút"
+        - alert: NotifierFailing
+          # Notifier chạy lâu (Deployment) nên scrape trực tiếp. "unless": chỉ báo khi 15 phút không có tin nào gửi được.
+          expr: |
+            sum(increase(notifications_sent_total{result=~"error|transient"}[15m])) > 3
+            unless sum(increase(notifications_sent_total{result="ok"}[15m])) > 0
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Notifier gửi Telegram lỗi liên tục 15 phút, không tin nào thành công"

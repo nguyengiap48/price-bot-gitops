@@ -52,6 +52,8 @@ spec:
                 name: {{ .Values.secretName }}
           env:
             {{- include "price-bot.queueEnv" . | nindent 12 }}
+            - name: PUBLIC_BASE_URL
+              value: {{ .Values.publicBaseUrl | quote }}
           resources:
             {{- toYaml .Values.productWorker.resources | nindent 12 }}
 {{- if .Values.productWorker.keda.enabled }}
