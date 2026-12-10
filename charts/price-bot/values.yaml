@@ -1,12 +1,10 @@
 # Giá trị repository & tag sẽ được GitHub Actions bên price-bot-app tự động cập nhật ngay lần push đầu tiên
 image:
   repository: ghcr.io/nguyengiap48/price-bot-app
-  tag: 2fef435
+  tag: 0e11aa8
   pullPolicy: IfNotPresent
-
 # Tên Kubernetes Secret đã tạo thủ công trong namespace price-bot
 secretName: price-bot-secret
-
 bot:
   replicas: 1
   resources:
@@ -16,7 +14,6 @@ bot:
     limits:
       cpu: "250m"
       memory: "256Mi"
-
 crawler:
   schedule: "*/10 * * * *"
   resources:
@@ -26,7 +23,6 @@ crawler:
     limits:
       cpu: "300m"
       memory: "256Mi"
-
 postgres:
   image: postgres:16-alpine
   storage: 2Gi
@@ -37,7 +33,6 @@ postgres:
     limits:
       cpu: "300m"
       memory: "384Mi"
-
 redis:
   image: redis:7-alpine
   resources:
@@ -47,13 +42,11 @@ redis:
     limits:
       cpu: "150m"
       memory: "128Mi"
-
 # Môi trường chạy (dev trên cụm VM; prod khi lên VPS)
 env: dev
-
 # Job chạy Alembic (hook Sync của ArgoCD, wave 0: sau Postgres, trước ứng dụng)
 migrations:
-  enabled: false   # bật sau khi image app có Alembic đã được build
+  enabled: false # bật sau khi image app có Alembic đã được build
   resources:
     requests:
       cpu: "50m"
@@ -61,7 +54,6 @@ migrations:
     limits:
       cpu: "300m"
       memory: "256Mi"
-
 # Redis riêng làm hàng đợi: có persistence (AOF), không tự xóa dữ liệu khi đầy
 redisQueue:
   image: redis:7-alpine
@@ -74,10 +66,9 @@ redisQueue:
     limits:
       cpu: "100m"
       memory: "96Mi"
-
 # FastAPI phục vụ website (python -m app.api, cổng 8080)
 api:
-  enabled: false   # bật sau khi image app có app.api đã được build
+  enabled: false # bật sau khi image app có app.api đã được build
   replicas: 1
   resources:
     requests:
@@ -86,13 +77,12 @@ api:
     limits:
       cpu: "300m"
       memory: "256Mi"
-
 # Giao diện React (nginx, cổng 8080). CI tự cập nhật web.image.tag
 web:
-  enabled: false   # bật sau khi CI đã build image price-bot-web
+  enabled: false # bật sau khi CI đã build image price-bot-web
   image:
     repository: ghcr.io/nguyengiap48/price-bot-web
-    tag: pending
+    tag: 0e11aa8
   resources:
     requests:
       cpu: "10m"
@@ -100,10 +90,9 @@ web:
     limits:
       cpu: "100m"
       memory: "64Mi"
-
 # Ingress-NGINX: /api -> api, / -> web
 ingress:
   enabled: false
   className: nginx
   host: pricebot.local
-  tls: {}   # ví dụ { secretName: pricebot-tls } khi có cert-manager
+  tls: {} # ví dụ { secretName: pricebot-tls } khi có cert-manager
