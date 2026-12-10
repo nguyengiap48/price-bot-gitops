@@ -116,7 +116,7 @@ scheduler:
 productWorker:
   enabled: true # bật cùng scheduler
   keda:
-    enabled: false # bật sau khi đã cài KEDA vào cụm (README); khi bật, KEDA quản số pod 0..maxReplicas
+    enabled: true # bật sau khi đã cài KEDA vào cụm (README); khi bật, KEDA quản số pod 0..maxReplicas
     minReplicas: 0
     maxReplicas: 3
     lagCount: 5 # mỗi pod gánh ~5 job tồn đọng
