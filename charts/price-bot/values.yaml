@@ -103,7 +103,7 @@ shops:
   tgddProvinceId: 1027 # TGDĐ: giá theo khu vực TP.HCM
 # CronJob đẩy sản phẩm đến hạn vào hàng đợi crawl:products
 scheduler:
-  enabled: false # bật sau khi image app có app.scheduler (giai đoạn 2) đã được build
+  enabled: true # bật sau khi image app có app.scheduler (giai đoạn 2) đã được build
   schedule: "*/5 * * * *"
   resources:
     requests:
@@ -114,7 +114,7 @@ scheduler:
       memory: "128Mi"
 # Worker cào giá sản phẩm, đọc hàng đợi crawl:products
 productWorker:
-  enabled: false # bật cùng scheduler
+  enabled: true # bật cùng scheduler
   keda:
     enabled: false # bật sau khi đã cài KEDA vào cụm (README); khi bật, KEDA quản số pod 0..maxReplicas
     minReplicas: 0
