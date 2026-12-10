@@ -12,11 +12,14 @@ Repository chứa **Helm Chart** quản lý toàn bộ tài nguyên Kubernetes c
 - `templates/api.yaml`: FastAPI cho website (`python -m app.api`, cổng 8080) — bật bằng `api.enabled`.
 - `templates/web.yaml`: giao diện React chạy trên nginx (image `price-bot-web`) — bật bằng `web.enabled`.
 - `templates/ingress.yaml`: Ingress `/api` → api, `/` → web — bật bằng `ingress.enabled`, host ở `ingress.host`.
+- `templates/scheduler-cronjob.yaml`: CronJob 5 phút/lần đẩy sản phẩm đến hạn vào hàng đợi `crawl:products` — bật bằng `scheduler.enabled`.
+- `templates/product-worker.yaml`: Deployment worker cào giá sản phẩm (+ Service metrics, + ScaledObject KEDA khi `productWorker.keda.enabled`) — bật bằng `productWorker.enabled`.
 
 ## Thứ tự đồng bộ (ArgoCD sync-wave)
 1. Wave `-1`: `postgres`, `redis`, `redis-queue`.
 2. Wave `0`: Job `price-bot-migrate` (hook Sync) chạy Alembic.
-3. Wave `1`: bot, crawler, api, web.
+3. Wave `1`: bot, crawler, api, web, scheduler, product worker.
+4. Wave `2`: ScaledObject của product worker (sau khi Deployment đã tồn tại).
 
 Không dùng PreSync cho migration vì trên cụm mới tinh (khôi phục DR / chuyển VPS) PreSync chạy trước khi Postgres tồn tại.
 
@@ -25,7 +28,21 @@ Ingress-NGINX chạy ở chế độ NodePort:
 ```bash
 kubectl get svc -n ingress-nginx ingress-nginx-controller   # xem NodePort của cổng 80
 ```
-Thêm dòng `<IP-node> pricebot.local` vào file hosts của máy truy cập, rồi mở `http://pricebot.local:<NodePort>/market`.
+Thêm dòng `<IP-node> pricebot.local` vào file hosts của máy truy cập, rồi mở `http://pricebot.local:<NodePort>/` (giá vàng & Bitcoin ở `/market`).
+
+## Cài KEDA (một lần cho cả cụm)
+KEDA scale product worker theo số job tồn đọng trong hàng đợi (0 pod khi rảnh, tối đa `productWorker.keda.maxReplicas`).
+Chạy trên VM (nơi `kubectl` trỏ tới cụm price-bot):
+```bash
+helm repo add kedacore https://kedacore.github.io/charts
+helm repo update
+helm install keda kedacore/keda --namespace keda --create-namespace --version 2.21.1
+kubectl -n keda rollout status deploy/keda-operator --timeout=180s
+kubectl get crd scaledobjects.keda.sh   # phải có CRD này trước khi bật cờ
+```
+Sau đó đặt `productWorker.keda.enabled: true` trong `values.yaml`. Khi cờ bật, Deployment không ghi `replicas`
+(KEDA quản số pod, ArgoCD không giành lại). Nếu bật cờ khi chưa cài KEDA, ArgoCD sẽ báo lỗi
+`no matches for kind "ScaledObject"`.
 
 ## Kiểm tra chart cục bộ
 ```bash

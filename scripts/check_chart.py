@@ -33,6 +33,77 @@ def annotations(doc: dict) -> dict:
     return doc["metadata"].get("annotations") or {}
 
 
+def env_names(container: dict) -> set[str]:
+    return {e["name"] for e in container.get("env") or []}
+
+
+def check_phase2(on: dict, expect) -> None:
+    flags = ("scheduler.enabled=true", "productWorker.enabled=true")
+    plain = render(*flags)
+    keda = render(*flags, "productWorker.keda.enabled=true")
+
+    cj = plain.get(("CronJob", "price-bot-scheduler"))
+    expect(cj is not None, "thiếu CronJob price-bot-scheduler")
+    if cj:
+        expect(annotations(cj).get(WAVE) == "1", "scheduler phải có sync-wave 1")
+        expect(cj["spec"].get("concurrencyPolicy") == "Forbid", "scheduler phải concurrencyPolicy Forbid")
+        c = cj["spec"]["jobTemplate"]["spec"]["template"]["spec"]["containers"][0]
+        expect(c["command"] == ["python", "-m", "app.scheduler"], f"lệnh scheduler sai: {c['command']}")
+        expect("REDIS_QUEUE_URL" in env_names(c), "scheduler thiếu env REDIS_QUEUE_URL")
+
+    dep = plain.get(("Deployment", "price-bot-product-worker"))
+    expect(dep is not None, "thiếu Deployment price-bot-product-worker")
+    if dep:
+        expect(annotations(dep).get(WAVE) == "1", "product worker phải có sync-wave 1")
+        expect(dep["spec"].get("replicas") == 1, "product worker không KEDA phải replicas 1")
+        c = dep["spec"]["template"]["spec"]["containers"][0]
+        expect(c["command"] == ["python", "-m", "app.product_worker"], f"lệnh worker sai: {c['command']}")
+        expect({"REDIS_QUEUE_URL", "SHOP_MIN_INTERVAL_SECONDS", "SHOP_USER_AGENT", "TGDD_PROVINCE_ID"}
+               <= env_names(c), f"worker thiếu env hàng đợi/sàn: {env_names(c)}")
+    expect(("ScaledObject", "price-bot-product-worker") not in plain, "ScaledObject chỉ có khi keda.enabled")
+    svc = plain.get(("Service", "price-bot-product-worker"))
+    expect(svc is not None and svc["spec"]["ports"][0]["name"] == "http-metrics",
+           "Service product worker phải có cổng http-metrics")
+
+    kdep = keda.get(("Deployment", "price-bot-product-worker"))
+    expect(kdep is not None and "replicas" not in kdep["spec"],
+           "khi KEDA bật, Deployment không được đặt replicas (để KEDA quản)")
+    so = keda.get(("ScaledObject", "price-bot-product-worker"))
+    expect(so is not None, "thiếu ScaledObject khi keda.enabled")
+    if so:
+        spec = so["spec"]
+        expect((spec.get("minReplicaCount"), spec.get("maxReplicaCount")) == (0, 3), "ScaledObject min/max phải 0/3")
+        expect(spec["scaleTargetRef"]["name"] == "price-bot-product-worker", "ScaledObject trỏ sai Deployment")
+        trig = spec["triggers"][0]
+        md = trig["metadata"]
+        expect(trig["type"] == "redis-streams", "trigger phải là redis-streams")
+        expect(md.get("stream") == "crawl:products" and md.get("consumerGroup") == "product-workers",
+               f"trigger stream/group sai: {md}")
+        expect(md.get("lagCount") == "5" and md.get("activationLagCount") == "0", f"lagCount sai: {md}")
+        expect(md.get("address", "").startswith("redis-queue."), f"địa chỉ redis-queue sai: {md.get('address')}")
+        expect(annotations(so).get(WAVE) == "2", "ScaledObject phải có sync-wave 2")
+
+    api = on.get(("Deployment", "price-bot-api"))
+    if api:
+        expect("REDIS_QUEUE_URL" in env_names(api["spec"]["template"]["spec"]["containers"][0]),
+               "api thiếu env REDIS_QUEUE_URL")
+
+    sm = on.get(("ServiceMonitor", "price-bot-metrics"))
+    expect(sm is not None and "price-bot-product-worker" in sm["spec"]["selector"]["matchExpressions"][0]["values"],
+           "ServiceMonitor phải chọn price-bot-product-worker")
+    rule = on.get(("PrometheusRule", "price-bot-alerts"))
+    alerts = {r["alert"]: r for g in (rule or {"spec": {"groups": []}})["spec"]["groups"] for r in g["rules"]}
+    for name in ["ProductShopFailing", "CrawlQueueLagGrowing", "ProductSchedulerStopped"]:
+        expect(name in alerts, f"thiếu alert {name}")
+    if "ProductShopFailing" in alerts:
+        expect("{{ $labels.shop }}" in alerts["ProductShopFailing"]["annotations"]["summary"],
+               "ProductShopFailing phải in tên sàn (render ra {{ $labels.shop }})")
+        # Counter của pod worker (KEDA về 0) sống quá ngắn để rate() thấy; dùng gauge scheduler tính từ Postgres
+        expr = alerts["ProductShopFailing"]["expr"]
+        expect("product_shop_failed" in expr and "product_crawl_total" not in expr,
+               f"ProductShopFailing phải dựa trên product_shop_failed/product_shop_checked: {expr}")
+
+
 def main() -> int:
     sys.stdout.reconfigure(encoding="utf-8")
     failures: list[str] = []
@@ -62,10 +133,17 @@ def main() -> int:
             backup["spec"]["jobTemplate"]["spec"]["template"]["spec"]["containers"][0]["envFrom"]]
     expect(refs[0] == "custom-secret", f"backup-cronjob phải dùng .Values.secretName, đang là {refs[0]}")
 
-    off = render()
+    # Cờ tắt thì không render (giá trị mặc định trong values.yaml có thể đã bật trên cụm).
+    off = render("migrations.enabled=false", "api.enabled=false", "web.enabled=false", "ingress.enabled=false")
     expect(("Job", "price-bot-migrate") not in off, "migrate Job phải tắt khi migrations.enabled=false")
     for kind, name in [("Deployment", "price-bot-api"), ("Deployment", "price-bot-web"), ("Ingress", "price-bot")]:
-        expect((kind, name) not in off, f"{kind}/{name} phải tắt mặc định")
+        expect((kind, name) not in off, f"{kind}/{name} phải tắt khi cờ enabled=false")
+
+    # Giai đoạn 2: scheduler/worker/KEDA tắt mặc định (bật sau khi image có app.scheduler và KEDA đã cài).
+    default = render()
+    for key in [("CronJob", "price-bot-scheduler"), ("Deployment", "price-bot-product-worker"),
+                ("Service", "price-bot-product-worker"), ("ScaledObject", "price-bot-product-worker")]:
+        expect(key not in default, f"{key} phải tắt mặc định")
 
     on = render("migrations.enabled=true", "api.enabled=true", "web.enabled=true", "ingress.enabled=true")
 
@@ -123,6 +201,8 @@ def main() -> int:
     sm = on.get(("ServiceMonitor", "price-bot-metrics"))
     expect(sm is not None and "price-bot-api" in sm["spec"]["selector"]["matchExpressions"][0]["values"],
            "ServiceMonitor phải chọn price-bot-api")
+
+    check_phase2(on, expect)
 
     for f in failures:
         print("FAIL:", f)

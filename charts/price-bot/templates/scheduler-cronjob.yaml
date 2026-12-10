@@ -1,0 +1,39 @@
+{{- if .Values.scheduler.enabled }}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: price-bot-scheduler
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+  labels:
+    app: price-bot-scheduler
+    {{- include "price-bot.labels" . | nindent 4 }}
+spec:
+  schedule: {{ .Values.scheduler.schedule | quote }}
+  # Không chạy chồng; lần chạy sau vẫn an toàn vì sản phẩm đã chọn được dời next_check_at (lease)
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 120
+      template:
+        metadata:
+          labels:
+            app: price-bot-scheduler
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: scheduler
+              image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+              imagePullPolicy: {{ .Values.image.pullPolicy }}
+              command: ["python", "-m", "app.scheduler"]
+              envFrom:
+                - secretRef:
+                    name: {{ .Values.secretName }}
+              env:
+                {{- include "price-bot.queueEnv" . | nindent 16 }}
+              resources:
+                {{- toYaml .Values.scheduler.resources | nindent 16 }}
+{{- end }}
