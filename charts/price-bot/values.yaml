@@ -46,7 +46,7 @@ redis:
 env: dev
 # Job chạy Alembic (hook Sync của ArgoCD, wave 0: sau Postgres, trước ứng dụng)
 migrations:
-  enabled: false # bật sau khi image app có Alembic đã được build
+  enabled: true # bật sau khi image app có Alembic đã được build
   resources:
     requests:
       cpu: "50m"
