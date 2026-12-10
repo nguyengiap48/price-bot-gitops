@@ -41,7 +41,26 @@ def main() -> int:
         if not cond:
             failures.append(msg)
 
-    helm("lint", "charts/price-bot")
+    # Trình format YAML (vd Prettier) hay biến {{ x }} thành { { x } }: YAML hiểu đó là object, không phải template.
+    for tpl in sorted((ROOT / "charts").rglob("templates/*")):
+        for no, line in enumerate(tpl.read_text(encoding="utf-8").splitlines(), 1):
+            if "{ {" in line or "} }" in line:
+                failures.append(f"{tpl.relative_to(ROOT)}:{no}: ngoặc template bị tách '{{ {{' / '}} }}'")
+
+    try:
+        helm("lint", "charts/price-bot")
+    except subprocess.CalledProcessError as e:
+        for f in failures:
+            print("FAIL:", f)
+        print("FAIL: helm lint lỗi:\n" + (e.stdout or "") + (e.stderr or ""))
+        return 1
+
+    # Mọi chỗ dùng secret của ứng dụng phải lấy từ .Values.secretName, không ghi cứng.
+    custom = render("secretName=custom-secret")
+    backup = custom[("CronJob", "postgres-backup-s3")]
+    refs = [e["secretRef"]["name"] for e in
+            backup["spec"]["jobTemplate"]["spec"]["template"]["spec"]["containers"][0]["envFrom"]]
+    expect(refs[0] == "custom-secret", f"backup-cronjob phải dùng .Values.secretName, đang là {refs[0]}")
 
     off = render()
     expect(("Job", "price-bot-migrate") not in off, "migrate Job phải tắt khi migrations.enabled=false")

@@ -18,7 +18,7 @@ spec:
               image: postgres:16-alpine
               envFrom:
                 - secretRef:
-                    name: price-bot-secret
+                    name: {{ .Values.secretName }}
                 - secretRef:
                     name: s3-backup-secret
               env:

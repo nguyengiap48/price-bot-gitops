@@ -1,0 +1,10 @@
+{
+  // Template Helm không phải YAML thuần: không để formatter YAML chạm vào, tránh {{ x }} bị biến thành { { x } }.
+  "files.associations": {
+    "**/charts/**/templates/*.yaml": "helm",
+    "**/charts/**/templates/*.tpl": "helm"
+  },
+  "[helm]": {
+    "editor.formatOnSave": false
+  }
+}
