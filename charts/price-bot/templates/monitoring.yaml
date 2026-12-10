@@ -9,7 +9,7 @@ spec:
     matchExpressions:
       - key: app
         operator: In
-        values: ["price-bot", "pushgateway"]
+        values: ["price-bot", "pushgateway", "price-bot-api"]
   endpoints:
     - port: http-metrics
       interval: 30s
@@ -39,3 +39,10 @@ spec:
             severity: critical
           annotations:
             summary: "Crawler CronJob đã không chạy trong hơn 30 phút"
+        - alert: ApiHighErrorRate
+          expr: sum(rate(http_requests_total{status="5xx"}[5m])) / sum(rate(http_requests_total[5m])) > 0.05
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "API website trả lỗi 5xx trên 5% số request trong 10 phút"

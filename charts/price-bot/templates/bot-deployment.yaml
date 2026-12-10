@@ -17,6 +17,8 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: price-bot
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
   labels:
     app: price-bot
     {{- include "price-bot.labels" . | nindent 4 }}

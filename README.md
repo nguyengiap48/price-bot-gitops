@@ -7,6 +7,30 @@ Repository chứa **Helm Chart** quản lý toàn bộ tài nguyên Kubernetes c
 - `templates/redis.yaml`: Redis 7 Deployment & Service dùng làm Cache và chống spam cảnh báo.
 - `templates/bot-deployment.yaml`: Deployment chạy Telegram Bot (`Recreate` strategy tránh xung đột Long Polling).
 - `templates/crawler-cronjob.yaml`: CronJob tự động chạy tiến trình cào dữ liệu mỗi 10 phút.
+- `templates/redis-queue.yaml`: Redis riêng làm hàng đợi (StatefulSet + PVC, AOF, `noeviction`).
+- `templates/migrate-job.yaml`: Job `alembic upgrade head` (hook Sync của ArgoCD) — bật bằng `migrations.enabled`.
+- `templates/api.yaml`: FastAPI cho website (`python -m app.api`, cổng 8080) — bật bằng `api.enabled`.
+- `templates/web.yaml`: giao diện React chạy trên nginx (image `price-bot-web`) — bật bằng `web.enabled`.
+- `templates/ingress.yaml`: Ingress `/api` → api, `/` → web — bật bằng `ingress.enabled`, host ở `ingress.host`.
+
+## Thứ tự đồng bộ (ArgoCD sync-wave)
+1. Wave `-1`: `postgres`, `redis`, `redis-queue`.
+2. Wave `0`: Job `price-bot-migrate` (hook Sync) chạy Alembic.
+3. Wave `1`: bot, crawler, api, web.
+
+Không dùng PreSync cho migration vì trên cụm mới tinh (khôi phục DR / chuyển VPS) PreSync chạy trước khi Postgres tồn tại.
+
+## Truy cập website trên cụm VM
+Ingress-NGINX chạy ở chế độ NodePort:
+```bash
+kubectl get svc -n ingress-nginx ingress-nginx-controller   # xem NodePort của cổng 80
+```
+Thêm dòng `<IP-node> pricebot.local` vào file hosts của máy truy cập, rồi mở `http://pricebot.local:<NodePort>/market`.
+
+## Kiểm tra chart cục bộ
+```bash
+python scripts/check_chart.py   # cần Docker + PyYAML; chạy helm lint/template và kiểm tra các ràng buộc
+```
 
 ## Khai báo lên ArgoCD
 Sửa `<GITHUB_USERNAME>` trong file `argocd-application.yaml` rồi chạy trên máy ảo K8s:

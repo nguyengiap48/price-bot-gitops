@@ -1,0 +1,2 @@
+# Template Helm không phải YAML thuần: Prettier sẽ biến {{ x }} thành { { x } } và làm hỏng chart.
+charts/**/templates/
