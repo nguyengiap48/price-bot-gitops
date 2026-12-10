@@ -96,3 +96,34 @@ ingress:
   className: nginx
   host: pricebot.local
   tls: {} # ví dụ { secretName: pricebot-tls } khi có cert-manager
+# Cấu hình cào sàn (giai đoạn 2), dùng chung cho api / scheduler / product worker
+shops:
+  minIntervalSeconds: 2 # khoảng cách tối thiểu giữa 2 request tới cùng một sàn
+  userAgent: "Mozilla/5.0 (compatible; PriceBot/1.0)"
+  tgddProvinceId: 1027 # TGDĐ: giá theo khu vực TP.HCM
+# CronJob đẩy sản phẩm đến hạn vào hàng đợi crawl:products
+scheduler:
+  enabled: false # bật sau khi image app có app.scheduler (giai đoạn 2) đã được build
+  schedule: "*/5 * * * *"
+  resources:
+    requests:
+      cpu: "20m"
+      memory: "64Mi"
+    limits:
+      cpu: "200m"
+      memory: "128Mi"
+# Worker cào giá sản phẩm, đọc hàng đợi crawl:products
+productWorker:
+  enabled: false # bật cùng scheduler
+  keda:
+    enabled: false # bật sau khi đã cài KEDA vào cụm (README); khi bật, KEDA quản số pod 0..maxReplicas
+    minReplicas: 0
+    maxReplicas: 3
+    lagCount: 5 # mỗi pod gánh ~5 job tồn đọng
+  resources:
+    requests:
+      cpu: "50m"
+      memory: "96Mi"
+    limits:
+      cpu: "300m"
+      memory: "256Mi"

@@ -1,0 +1,84 @@
+{{- if .Values.productWorker.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: price-bot-product-worker
+  labels:
+    app: price-bot-product-worker
+    {{- include "price-bot.labels" . | nindent 4 }}
+spec:
+  # Chỉ để ServiceMonitor scrape /metrics của worker
+  ports:
+    - name: http-metrics
+      port: 8000
+      targetPort: 8000
+  selector:
+    app: price-bot-product-worker
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: price-bot-product-worker
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+  labels:
+    app: price-bot-product-worker
+    {{- include "price-bot.labels" . | nindent 4 }}
+spec:
+  {{- if not .Values.productWorker.keda.enabled }}
+  replicas: 1
+  {{- end }}
+  {{- /* Khi KEDA bật thì không ghi replicas: KEDA (HPA) quản số pod, ArgoCD không giành lại */}}
+  selector:
+    matchLabels:
+      app: price-bot-product-worker
+  template:
+    metadata:
+      labels:
+        app: price-bot-product-worker
+    spec:
+      # Worker xử lý xong job đang dở rồi mới thoát; job chưa ack sẽ được worker khác nhận lại
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: worker
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["python", "-m", "app.product_worker"]
+          ports:
+            - containerPort: 8000
+              name: http-metrics
+          envFrom:
+            - secretRef:
+                name: {{ .Values.secretName }}
+          env:
+            {{- include "price-bot.queueEnv" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.productWorker.resources | nindent 12 }}
+{{- if .Values.productWorker.keda.enabled }}
+---
+# Cần cài KEDA trước (xem README). Scale 0 → max theo số job chưa giao trong consumer group.
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: price-bot-product-worker
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+  labels:
+    {{- include "price-bot.labels" . | nindent 4 }}
+spec:
+  scaleTargetRef:
+    name: price-bot-product-worker
+  minReplicaCount: {{ .Values.productWorker.keda.minReplicas }}
+  maxReplicaCount: {{ .Values.productWorker.keda.maxReplicas }}
+  pollingInterval: 15
+  cooldownPeriod: 300
+  triggers:
+    - type: redis-streams
+      metadata:
+        address: "redis-queue.{{ .Release.Namespace }}.svc.cluster.local:6379"
+        stream: "crawl:products"
+        consumerGroup: "product-workers"
+        lagCount: {{ .Values.productWorker.keda.lagCount | quote }}
+        activationLagCount: "0"
+{{- end }}
+{{- end }}

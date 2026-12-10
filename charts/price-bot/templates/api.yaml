@@ -53,6 +53,7 @@ spec:
           env:
             - name: ENV
               value: {{ .Values.env | quote }}
+            {{- include "price-bot.queueEnv" . | nindent 12 }}
           readinessProbe:
             httpGet:
               path: /readyz
