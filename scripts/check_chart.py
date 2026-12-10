@@ -98,6 +98,10 @@ def check_phase2(on: dict, expect) -> None:
     if "ProductShopFailing" in alerts:
         expect("{{ $labels.shop }}" in alerts["ProductShopFailing"]["annotations"]["summary"],
                "ProductShopFailing phải in tên sàn (render ra {{ $labels.shop }})")
+        # Counter của pod worker (KEDA về 0) sống quá ngắn để rate() thấy; dùng gauge scheduler tính từ Postgres
+        expr = alerts["ProductShopFailing"]["expr"]
+        expect("product_shop_failed" in expr and "product_crawl_total" not in expr,
+               f"ProductShopFailing phải dựa trên product_shop_failed/product_shop_checked: {expr}")
 
 
 def main() -> int:

@@ -47,15 +47,17 @@ spec:
           annotations:
             summary: "API website trả lỗi 5xx trên 5% số request trong 10 phút"
         - alert: ProductShopFailing
-          # Tỷ lệ cào thành công của một sàn dưới 50% trong 30 phút (có ít nhất 3 lần cào): sàn đổi giao diện hoặc chặn bot
+          # Scheduler (5 phút/lần) đẩy từ Postgres: trong 6 giờ qua, >= 50% sản phẩm của sàn có lần cào gần nhất
+          # lỗi parse/tạm thời (ít nhất 3 sản phẩm). Không dùng product_crawl_total: pod worker do KEDA tạo/xóa
+          # sống quá ngắn nên rate() không thấy được lỗi.
           expr: |
-            (sum by (shop) (rate(product_crawl_total{result="ok"}[30m])) / sum by (shop) (rate(product_crawl_total[30m]))) < 0.5
-            and sum by (shop) (increase(product_crawl_total[30m])) >= 3
-          for: 5m
+            (product_shop_failed / product_shop_checked) >= 0.5
+            and product_shop_checked >= 3
+          for: 15m
           labels:
             severity: warning
           annotations:
-            summary: "Sàn {{ `{{ $labels.shop }}` }} cào thành công dưới 50% trong 30 phút (đổi giao diện hoặc chặn bot?)"
+            summary: "Sàn {{ `{{ $labels.shop }}` }}: từ 50% sản phẩm cào lỗi trong 6 giờ qua (sàn đổi giao diện hoặc chặn bot?)"
         - alert: CrawlQueueLagGrowing
           expr: min_over_time(crawl_queue_lag[30m]) > 0 and delta(crawl_queue_lag[30m]) > 0
           for: 5m
