@@ -10,6 +10,12 @@ spec:
     repoURL: https://github.com/nguyengiap48/price-bot-gitops.git
     targetRevision: main
     path: charts/price-bot
+    # Khai báo rõ nguồn là Helm: ArgoCD luôn render {{ }} qua helm template,
+    # không bao giờ đọc file trong templates/ như YAML thường.
+    helm:
+      releaseName: price-bot
+      valueFiles:
+        - values.yaml
   destination:
     server: https://kubernetes.default.svc
     namespace: price-bot
