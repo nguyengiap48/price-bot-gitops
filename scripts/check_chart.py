@@ -39,7 +39,7 @@ def env_names(container: dict) -> set[str]:
 
 def check_phase2(on: dict, expect) -> None:
     flags = ("scheduler.enabled=true", "productWorker.enabled=true")
-    plain = render(*flags)
+    plain = render(*flags, "productWorker.keda.enabled=false")
     keda = render(*flags, "productWorker.keda.enabled=true")
 
     cj = plain.get(("CronJob", "price-bot-scheduler"))
@@ -139,11 +139,11 @@ def main() -> int:
     for kind, name in [("Deployment", "price-bot-api"), ("Deployment", "price-bot-web"), ("Ingress", "price-bot")]:
         expect((kind, name) not in off, f"{kind}/{name} phải tắt khi cờ enabled=false")
 
-    # Giai đoạn 2: scheduler/worker/KEDA tắt mặc định (bật sau khi image có app.scheduler và KEDA đã cài).
-    default = render()
+    # Giai đoạn 2: cờ tắt thì không render (values.yaml trên cụm có thể đã bật).
+    default = render("scheduler.enabled=false", "productWorker.enabled=false")
     for key in [("CronJob", "price-bot-scheduler"), ("Deployment", "price-bot-product-worker"),
                 ("Service", "price-bot-product-worker"), ("ScaledObject", "price-bot-product-worker")]:
-        expect(key not in default, f"{key} phải tắt mặc định")
+        expect(key not in default, f"{key} phải tắt khi cờ enabled=false")
 
     on = render("migrations.enabled=true", "api.enabled=true", "web.enabled=true", "ingress.enabled=true")
 
