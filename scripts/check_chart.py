@@ -78,6 +78,25 @@ def main() -> int:
         paths = {p["path"]: p["backend"]["service"]["name"] for p in ing["spec"]["rules"][0]["http"]["paths"]}
         expect(paths == {"/api": "price-bot-api", "/": "price-bot-web"}, f"Ingress paths sai: {paths}")
 
+    def try_render(*sets: str) -> dict | None:
+        try:
+            return render(*sets)
+        except subprocess.CalledProcessError as e:
+            failures.append(f"render lỗi với {sets}: {e.stderr.strip().splitlines()[-1]}")
+            return None
+
+    # Ingress phải chịu được tls bị xóa/null và host wildcard (dấu * đầu dòng là alias trong YAML).
+    base = "ingress.enabled=true"
+    no_tls = try_render(base, "ingress.tls=null")
+    if no_tls:
+        expect("tls" not in no_tls[("Ingress", "price-bot")]["spec"], "Ingress không được có tls khi tls=null")
+    wild = try_render(base, "ingress.host=*.pricebot.local", "ingress.tls.secretName=pricebot-tls")
+    if wild:
+        spec = wild[("Ingress", "price-bot")]["spec"]
+        expect(spec["rules"][0]["host"] == "*.pricebot.local", "Ingress phải giữ nguyên host wildcard")
+        expect(spec.get("tls") == [{"hosts": ["*.pricebot.local"], "secretName": "pricebot-tls"}],
+               f"Ingress tls sai: {spec.get('tls')}")
+
     api_svc = on.get(("Service", "price-bot-api"))
     expect(api_svc is not None and api_svc["spec"]["ports"][0]["name"] == "http-metrics",
            "Service price-bot-api phải có cổng http-metrics")

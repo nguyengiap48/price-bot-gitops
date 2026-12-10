@@ -7,15 +7,17 @@ metadata:
     app: price-bot-ingress
     {{- include "price-bot.labels" . | nindent 4 }}
 spec:
-  ingressClassName: {{ .Values.ingress.className }}
-  {{- if .Values.ingress.tls.secretName }}
+  ingressClassName: {{ .Values.ingress.className | quote }}
+  {{- /* default dict: tls bị xóa hoặc đặt null thì coi như không bật TLS, thay vì lỗi nil pointer */}}
+  {{- $tls := .Values.ingress.tls | default dict }}
+  {{- if $tls.secretName }}
   tls:
     - hosts:
-        - {{ .Values.ingress.host }}
-      secretName: {{ .Values.ingress.tls.secretName }}
+        - {{ .Values.ingress.host | quote }}
+      secretName: {{ $tls.secretName | quote }}
   {{- end }}
   rules:
-    - host: {{ .Values.ingress.host }}
+    - host: {{ .Values.ingress.host | quote }}
       http:
         paths:
           - path: /api
