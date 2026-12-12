@@ -54,6 +54,12 @@ spec:
             - name: ENV
               value: {{ .Values.env | quote }}
             {{- include "price-bot.queueEnv" . | nindent 12 }}
+            - name: AUTH_DEV_LOGIN
+              value: {{ .Values.auth.devLogin | toString | quote }}
+            - name: TELEGRAM_BOT_USERNAME
+              value: {{ .Values.auth.botUsername | quote }}
+            - name: COOKIE_SECURE
+              value: {{ .Values.auth.cookieSecure | toString | quote }}
           readinessProbe:
             httpGet:
               path: /readyz

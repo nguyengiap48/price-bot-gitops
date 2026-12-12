@@ -39,7 +39,7 @@ def env_names(container: dict) -> set[str]:
 
 def check_phase2(on: dict, expect) -> None:
     flags = ("scheduler.enabled=true", "productWorker.enabled=true")
-    plain = render(*flags)
+    plain = render(*flags, "productWorker.keda.enabled=false")
     keda = render(*flags, "productWorker.keda.enabled=true")
 
     cj = plain.get(("CronJob", "price-bot-scheduler"))
@@ -104,6 +104,59 @@ def check_phase2(on: dict, expect) -> None:
                f"ProductShopFailing phải dựa trên product_shop_failed/product_shop_checked: {expr}")
 
 
+def check_phase3(expect) -> None:
+    base = ("api.enabled=true", "productWorker.enabled=true", "productWorker.keda.enabled=false")
+    off = render(*base, "notifier.enabled=false")
+    for key in [("Deployment", "price-bot-notifier"), ("Service", "price-bot-notifier")]:
+        expect(key not in off, f"{key} phải tắt khi notifier.enabled=false")
+
+    on = render(*base, "notifier.enabled=true", "auth.devLogin=true", "auth.botUsername=pricebot_test_bot",
+                "publicBaseUrl=http://pricebot.local:30080")
+    dep = on.get(("Deployment", "price-bot-notifier"))
+    expect(dep is not None, "thiếu Deployment price-bot-notifier")
+    if dep:
+        expect(annotations(dep).get(WAVE) == "1", "notifier phải có sync-wave 1")
+        expect(dep["spec"].get("replicas") == 1, "notifier phải đúng 1 replica")
+        expect((dep["spec"].get("strategy") or {}).get("type") == "Recreate",
+               "notifier phải strategy Recreate (không có 2 notifier cùng gửi lúc rollout)")
+        c = dep["spec"]["template"]["spec"]["containers"][0]
+        expect(c["command"] == ["python", "-m", "app.notifier"], f"lệnh notifier sai: {c['command']}")
+        expect("REDIS_QUEUE_URL" in env_names(c), "notifier thiếu env REDIS_QUEUE_URL")
+        expect(c["ports"][0]["name"] == "http-metrics", "notifier phải mở cổng http-metrics")
+    svc = on.get(("Service", "price-bot-notifier"))
+    expect(svc is not None and svc["spec"]["ports"][0]["name"] == "http-metrics",
+           "Service notifier phải có cổng http-metrics")
+
+    api = on.get(("Deployment", "price-bot-api"))
+    if api:
+        env = {e["name"]: e.get("value") for e in api["spec"]["template"]["spec"]["containers"][0]["env"]}
+        expect(env.get("AUTH_DEV_LOGIN") == "true", f"api AUTH_DEV_LOGIN sai: {env.get('AUTH_DEV_LOGIN')}")
+        expect(env.get("TELEGRAM_BOT_USERNAME") == "pricebot_test_bot", "api thiếu TELEGRAM_BOT_USERNAME")
+        expect(env.get("COOKIE_SECURE") == "false", f"api COOKIE_SECURE sai: {env.get('COOKIE_SECURE')}")
+    else:
+        expect(False, "thiếu Deployment price-bot-api")
+    worker = on.get(("Deployment", "price-bot-product-worker"))
+    if worker:
+        env = {e["name"]: e.get("value") for e in worker["spec"]["template"]["spec"]["containers"][0]["env"]}
+        expect(env.get("PUBLIC_BASE_URL") == "http://pricebot.local:30080", "worker thiếu PUBLIC_BASE_URL")
+
+    default = render("api.enabled=true")
+    api_default = default.get(("Deployment", "price-bot-api"))
+    if api_default:
+        env = {e["name"]: e.get("value") for e in api_default["spec"]["template"]["spec"]["containers"][0]["env"]}
+        expect(env.get("AUTH_DEV_LOGIN") in ("true", "false"), "AUTH_DEV_LOGIN phải là chuỗi true/false")
+
+    sm = on.get(("ServiceMonitor", "price-bot-metrics"))
+    expect(sm is not None and "price-bot-notifier" in sm["spec"]["selector"]["matchExpressions"][0]["values"],
+           "ServiceMonitor phải chọn price-bot-notifier")
+    rule = on.get(("PrometheusRule", "price-bot-alerts"))
+    alerts = {r["alert"]: r for g in (rule or {"spec": {"groups": []}})["spec"]["groups"] for r in g["rules"]}
+    expect("NotifierFailing" in alerts, "thiếu alert NotifierFailing")
+    if "NotifierFailing" in alerts:
+        expr = alerts["NotifierFailing"]["expr"]
+        expect("notifications_sent_total" in expr and "unless" in expr, f"NotifierFailing expr sai: {expr}")
+
+
 def main() -> int:
     sys.stdout.reconfigure(encoding="utf-8")
     failures: list[str] = []
@@ -139,11 +192,11 @@ def main() -> int:
     for kind, name in [("Deployment", "price-bot-api"), ("Deployment", "price-bot-web"), ("Ingress", "price-bot")]:
         expect((kind, name) not in off, f"{kind}/{name} phải tắt khi cờ enabled=false")
 
-    # Giai đoạn 2: scheduler/worker/KEDA tắt mặc định (bật sau khi image có app.scheduler và KEDA đã cài).
-    default = render()
+    # Giai đoạn 2: cờ tắt thì không render (values.yaml trên cụm có thể đã bật).
+    default = render("scheduler.enabled=false", "productWorker.enabled=false")
     for key in [("CronJob", "price-bot-scheduler"), ("Deployment", "price-bot-product-worker"),
                 ("Service", "price-bot-product-worker"), ("ScaledObject", "price-bot-product-worker")]:
-        expect(key not in default, f"{key} phải tắt mặc định")
+        expect(key not in default, f"{key} phải tắt khi cờ enabled=false")
 
     on = render("migrations.enabled=true", "api.enabled=true", "web.enabled=true", "ingress.enabled=true")
 
@@ -203,6 +256,7 @@ def main() -> int:
            "ServiceMonitor phải chọn price-bot-api")
 
     check_phase2(on, expect)
+    check_phase3(expect)
 
     for f in failures:
         print("FAIL:", f)

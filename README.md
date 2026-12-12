@@ -14,11 +14,12 @@ Repository chứa **Helm Chart** quản lý toàn bộ tài nguyên Kubernetes c
 - `templates/ingress.yaml`: Ingress `/api` → api, `/` → web — bật bằng `ingress.enabled`, host ở `ingress.host`.
 - `templates/scheduler-cronjob.yaml`: CronJob 5 phút/lần đẩy sản phẩm đến hạn vào hàng đợi `crawl:products` — bật bằng `scheduler.enabled`.
 - `templates/product-worker.yaml`: Deployment worker cào giá sản phẩm (+ Service metrics, + ScaledObject KEDA khi `productWorker.keda.enabled`) — bật bằng `productWorker.enabled`.
+- `templates/notifier.yaml`: Deployment gửi tin Telegram từ stream `notify:telegram` (1 replica, `Recreate`, giới hạn ~25 tin/giây, 1 tin/giây/chat) — bật bằng `notifier.enabled`.
 
 ## Thứ tự đồng bộ (ArgoCD sync-wave)
 1. Wave `-1`: `postgres`, `redis`, `redis-queue`.
 2. Wave `0`: Job `price-bot-migrate` (hook Sync) chạy Alembic.
-3. Wave `1`: bot, crawler, api, web, scheduler, product worker.
+3. Wave `1`: bot, crawler, api, web, scheduler, product worker, notifier.
 4. Wave `2`: ScaledObject của product worker (sau khi Deployment đã tồn tại).
 
 Không dùng PreSync cho migration vì trên cụm mới tinh (khôi phục DR / chuyển VPS) PreSync chạy trước khi Postgres tồn tại.
@@ -43,6 +44,16 @@ kubectl get crd scaledobjects.keda.sh   # phải có CRD này trước khi bật
 Sau đó đặt `productWorker.keda.enabled: true` trong `values.yaml`. Khi cờ bật, Deployment không ghi `replicas`
 (KEDA quản số pod, ArgoCD không giành lại). Nếu bật cờ khi chưa cài KEDA, ArgoCD sẽ báo lỗi
 `no matches for kind "ScaledObject"`.
+
+## Đăng nhập & cảnh báo giá (giai đoạn 3)
+- `auth.devLogin: true` — bật ô "Đăng nhập thử (dev)" bằng Telegram `chat_id` trên trang `/login`. **Chỉ dùng ở cụm dev**:
+  API từ chối khởi động nếu `env: production` mà cờ này bật.
+- `auth.botUsername` — username bot (không có `@`) cho Telegram Login Widget. Widget chỉ chạy trên domain đã đăng ký với
+  BotFather bằng `/setdomain`, nên không chạy trên `pricebot.local`; ở cụm VM dùng đăng nhập thử.
+- `auth.cookieSecure: true` khi website chạy HTTPS.
+- `publicBaseUrl` — địa chỉ website (vd `http://pricebot.local:30080`) để tin Telegram có dòng "Lịch sử giá".
+- `notifier.enabled: true` — gửi tin cảnh báo. Không cần secret mới: notifier dùng `BOT_TOKEN` trong `price-bot-secret`.
+- Session đăng nhập lưu trong bảng Postgres `sessions` (chỉ lưu hash), nằm sẵn trong backup hằng đêm.
 
 ## Kiểm tra chart cục bộ
 ```bash
