@@ -128,15 +128,15 @@ productWorker:
       cpu: "300m"
       memory: "256Mi"
 # Địa chỉ website dùng trong tin Telegram (dòng "Lịch sử giá: <url>/p/<id>"); rỗng thì bỏ dòng này
-publicBaseUrl: "" # vd http://pricebot.local:30080
+publicBaseUrl: "http://pricebot.local:30080" # vd http://pricebot.local:30080
 # Đăng nhập web (giai đoạn 3)
 auth:
-  devLogin: false # đăng nhập thử bằng chat_id — CHỈ bật ở cụm dev; API từ chối khởi động nếu env=production
+  devLogin: true # đăng nhập thử bằng chat_id — CHỈ bật ở cụm dev; API từ chối khởi động nếu env=production
   botUsername: "" # username bot (không có @) cho Telegram Login Widget; widget chỉ chạy trên domain đã /setdomain
   cookieSecure: false # true khi website chạy HTTPS
 # Gửi tin Telegram từ stream notify:telegram (1 replica, có giới hạn tốc độ)
 notifier:
-  enabled: false # bật sau khi image app có app.notifier (giai đoạn 3) đã được build
+  enabled: true # bật sau khi image app có app.notifier (giai đoạn 3) đã được build
   resources:
     requests:
       cpu: "20m"
