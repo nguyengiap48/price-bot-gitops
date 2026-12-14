@@ -1,0 +1,14 @@
+{{- if .Values.grafanaDashboard.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: price-bot-grafana-dashboard
+  # Sidecar của Grafana chỉ đọc ConfigMap trong namespace của nó (mặc định kube-prometheus-stack)
+  namespace: {{ .Values.grafanaDashboard.namespace }}
+  labels:
+    grafana_dashboard: "1"
+    {{- include "price-bot.labels" . | nindent 4 }}
+data:
+  product-tracker.json: |-
+{{ .Files.Get "dashboards/product-tracker.json" | indent 4 }}
+{{- end }}

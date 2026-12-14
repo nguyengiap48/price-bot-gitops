@@ -14,6 +14,7 @@ Repository chứa **Helm Chart** quản lý toàn bộ tài nguyên Kubernetes c
 - `templates/ingress.yaml`: Ingress `/api` → api, `/` → web — bật bằng `ingress.enabled`, host ở `ingress.host`.
 - `templates/scheduler-cronjob.yaml`: CronJob 5 phút/lần đẩy sản phẩm đến hạn vào hàng đợi `crawl:products` — bật bằng `scheduler.enabled`.
 - `templates/product-worker.yaml`: Deployment worker cào giá sản phẩm (+ Service metrics, + ScaledObject KEDA khi `productWorker.keda.enabled`) — bật bằng `productWorker.enabled`.
+- `templates/api-hpa.yaml`: HPA cho API theo CPU, bật bằng `api.hpa.enabled` (cần metrics-server).
 - `templates/notifier.yaml`: Deployment gửi tin Telegram từ stream `notify:telegram` (1 replica, `Recreate`, giới hạn ~25 tin/giây, 1 tin/giây/chat) — bật bằng `notifier.enabled`.
 
 ## Thứ tự đồng bộ (ArgoCD sync-wave)
@@ -54,6 +55,36 @@ Sau đó đặt `productWorker.keda.enabled: true` trong `values.yaml`. Khi cờ
 - `publicBaseUrl` — địa chỉ website (vd `http://pricebot.local:30080`) để tin Telegram có dòng "Lịch sử giá".
 - `notifier.enabled: true` — gửi tin cảnh báo. Không cần secret mới: notifier dùng `BOT_TOKEN` trong `price-bot-secret`.
 - Session đăng nhập lưu trong bảng Postgres `sessions` (chỉ lưu hash), nằm sẵn trong backup hằng đêm.
+
+## Dashboard Grafana "Product tracker" (giai đoạn 4)
+- `templates/grafana-dashboard.yaml` tạo ConfigMap `price-bot-grafana-dashboard` ở namespace `monitoring`, nhãn
+  `grafana_dashboard: "1"`; sidecar của Grafana (kube-prometheus-stack) tự nạp, không phải import tay.
+- Nội dung nằm ở `charts/price-bot/dashboards/product-tracker.json`. Sửa dashboard trên Grafana xong muốn giữ lại thì
+  Export → JSON rồi chép đè file này (sửa trực tiếp trên Grafana sẽ bị ghi đè khi ConfigMap đổi).
+- Tắt bằng `grafanaDashboard.enabled: false`.
+
+## HPA cho API (giai đoạn 4, mặc định tắt)
+HPA theo CPU cần **metrics-server**, mà kubeadm không cài sẵn. Kiểm tra trên VM:
+```bash
+kubectl top nodes
+```
+- Ra bảng CPU/RAM → đã có, bật được `api.hpa.enabled: true`.
+- Báo `Metrics API not available` → cài metrics-server (kubelet của kubeadm dùng chứng chỉ tự ký nên cần cờ
+  `--kubelet-insecure-tls`):
+```bash
+kubectl apply -f https://github.com/kubernetes-sigs/metrics-server/releases/latest/download/components.yaml
+kubectl -n kube-system patch deployment metrics-server --type=json \
+  -p='[{"op":"add","path":"/spec/template/spec/containers/0/args/-","value":"--kubelet-insecure-tls"}]'
+kubectl -n kube-system rollout status deployment metrics-server
+kubectl top nodes   # chờ ~1 phút sau khi rollout xong
+```
+Khi HPA bật, Deployment `price-bot-api` không còn trường `replicas` (để ArgoCD không kéo số pod về 1);
+`api.minReplicas/maxReplicas/cpuUtilization` chỉnh trong `api.hpa`.
+
+## Lệnh bot theo dõi giá (giai đoạn 4)
+- `/watch <link> [giá]`, `/mywatches`, `/unwatch <id>`: tạo/xem/bỏ theo dõi ngay trong Telegram.
+- Bot cần `REDIS_QUEUE_URL` (đẩy job cào sản phẩm mới) và `PUBLIC_BASE_URL` (link "Lịch sử giá"), chart đã thêm vào
+  Deployment `price-bot`. Không cần secret mới.
 
 ## Kiểm tra chart cục bộ
 ```bash

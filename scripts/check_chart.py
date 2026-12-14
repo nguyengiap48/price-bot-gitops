@@ -157,6 +157,92 @@ def check_phase3(expect) -> None:
         expect("notifications_sent_total" in expr and "unless" in expr, f"NotifierFailing expr sai: {expr}")
 
 
+DASHBOARD_METRICS = {
+    "product_crawl_total", "product_crawl_duration_seconds_bucket", "product_shop_failed", "product_shop_checked",
+    "crawl_queue_lag", "kube_deployment_status_replicas", "product_scheduler_last_run_timestamp_seconds",
+    "product_scheduler_enqueued", "notifications_sent_total", "http_requests_total",
+    "http_request_duration_highr_seconds_bucket", "pricebot_commands_total",
+}
+PROMQL_WORDS = {"sum", "by", "rate", "increase", "histogram_quantile", "clamp_min", "time", "le", "shop", "result",
+                "status", "command", "namespace", "deployment", "price", "bot", "product", "worker", "handler",
+                "metrics", "healthz", "readyz"}
+
+
+def check_phase4_dashboard(expect) -> None:
+    import json
+    import re
+
+    off = render("grafanaDashboard.enabled=false")
+    expect(("ConfigMap", "price-bot-grafana-dashboard") not in off, "dashboard phải tắt khi grafanaDashboard.enabled=false")
+    on = render("grafanaDashboard.enabled=true")
+    cm = on.get(("ConfigMap", "price-bot-grafana-dashboard"))
+    expect(cm is not None, "thiếu ConfigMap price-bot-grafana-dashboard")
+    if not cm:
+        return
+    expect(cm["metadata"].get("namespace") == "monitoring", "ConfigMap dashboard phải ở namespace monitoring")
+    expect(cm["metadata"].get("labels", {}).get("grafana_dashboard") == "1", "thiếu nhãn grafana_dashboard: \"1\"")
+    try:
+        dash = json.loads(cm["data"]["product-tracker.json"])
+    except (KeyError, ValueError) as exc:
+        expect(False, f"JSON dashboard lỗi: {exc}")
+        return
+    expect(dash.get("uid") == "price-bot-product-tracker", f"uid dashboard sai: {dash.get('uid')}")
+    panels = dash.get("panels", [])
+    expect(len(panels) >= 10, f"dashboard cần >= 10 panel, có {len(panels)}")
+    for panel in panels:
+        ds = (panel.get("datasource") or {}).get("uid")
+        expect(ds == "${datasource}", f"panel {panel.get('title')!r} phải dùng datasource ${{datasource}}, đang là {ds!r}")
+        for target in panel.get("targets", []):
+            expr = re.sub(r'"[^"]*"', "", target.get("expr", ""))
+            names = {w for w in re.findall(r"[a-zA-Z_][a-zA-Z0-9_]*", expr) if not w.isdigit()}
+            unknown = names - DASHBOARD_METRICS - PROMQL_WORDS - {"m", "h", "d", "s"}
+            expect(not unknown, f"panel {panel.get('title')!r}: metric lạ {sorted(unknown)} trong {target.get('expr')}")
+    names_used = {n for p in panels for t in p.get("targets", []) for n in DASHBOARD_METRICS if n in t.get("expr", "")}
+    expect(names_used == DASHBOARD_METRICS, f"dashboard thiếu metric: {sorted(DASHBOARD_METRICS - names_used)}")
+    # Final review M-2: p95 phải dùng histogram highr (bucket mặc định chỉ 0.1/0.5/1s); bỏ probe/scrape khỏi API
+    api_exprs = [t["expr"] for p in panels for t in p.get("targets", []) if "http_request" in t.get("expr", "")]
+    expect(all('handler!~"/metrics|/healthz|/readyz"' in e for e in api_exprs),
+           f"panel API phải loại /metrics, /healthz, /readyz: {api_exprs}")
+
+
+def check_phase4_runtime(expect) -> None:
+    def container(doc: dict) -> dict:
+        return doc["spec"]["template"]["spec"]["containers"][0]
+
+    off = render("api.enabled=true", "api.hpa.enabled=false")
+    expect(("HorizontalPodAutoscaler", "price-bot-api") not in off, "HPA phải tắt khi api.hpa.enabled=false")
+    api_off = off.get(("Deployment", "price-bot-api"))
+    expect(api_off is not None and "replicas" in api_off["spec"], "HPA tắt thì Deployment api phải có replicas")
+
+    on = render("api.enabled=true", "api.hpa.enabled=true", "notifier.enabled=true",
+                "publicBaseUrl=http://pricebot.local:30080")
+    hpa = on.get(("HorizontalPodAutoscaler", "price-bot-api"))
+    expect(hpa is not None, "thiếu HPA price-bot-api")
+    if hpa:
+        expect(hpa["apiVersion"] == "autoscaling/v2", f"HPA phải autoscaling/v2: {hpa['apiVersion']}")
+        spec = hpa["spec"]
+        expect(spec["scaleTargetRef"] == {"apiVersion": "apps/v1", "kind": "Deployment", "name": "price-bot-api"},
+               f"HPA trỏ sai: {spec['scaleTargetRef']}")
+        expect((spec["minReplicas"], spec["maxReplicas"]) == (1, 3), "HPA min/max phải 1/3")
+        cpu = spec["metrics"][0]["resource"]
+        expect(cpu["name"] == "cpu" and cpu["target"]["averageUtilization"] == 70, f"HPA CPU sai: {cpu}")
+    api_on = on.get(("Deployment", "price-bot-api"))
+    expect(api_on is not None and "replicas" not in api_on["spec"],
+           "HPA bật thì Deployment api KHÔNG được có replicas (ArgoCD sẽ kéo số pod về)")
+
+    bot = on.get(("Deployment", "price-bot"))
+    expect(bot is not None, "thiếu Deployment price-bot (bot)")
+    if bot:
+        env = {e["name"]: e.get("value") for e in container(bot).get("env", [])}
+        expect("REDIS_QUEUE_URL" in env, "bot thiếu env REDIS_QUEUE_URL (lệnh /watch đẩy job cào)")
+        expect(env.get("PUBLIC_BASE_URL") == "http://pricebot.local:30080", "bot thiếu env PUBLIC_BASE_URL")
+
+    notifier = on.get(("Deployment", "price-bot-notifier"))
+    probe = (container(notifier).get("livenessProbe") or {}) if notifier else {}
+    cmd = " ".join((probe.get("exec") or {}).get("command", []))
+    expect("/tmp/notifier-alive" in cmd, f"notifier thiếu livenessProbe exec kiểm tra heartbeat: {probe}")
+
+
 def main() -> int:
     sys.stdout.reconfigure(encoding="utf-8")
     failures: list[str] = []
@@ -257,6 +343,8 @@ def main() -> int:
 
     check_phase2(on, expect)
     check_phase3(expect)
+    check_phase4_dashboard(expect)
+    check_phase4_runtime(expect)
 
     for f in failures:
         print("FAIL:", f)

@@ -52,6 +52,13 @@ spec:
                 name: {{ .Values.secretName }}
           env:
             {{- include "price-bot.queueEnv" . | nindent 12 }}
+          # Notifier chạm /tmp/notifier-alive sau mỗi vòng lặp (tối đa ~5s/vòng): quá 2 phút không chạm là bị treo
+          livenessProbe:
+            exec:
+              command: ["sh", "-c", "test -n \"$(find /tmp/notifier-alive -mmin -2 2>/dev/null)\""]
+            initialDelaySeconds: 60
+            periodSeconds: 30
+            failureThreshold: 3
           resources:
             {{- toYaml .Values.notifier.resources | nindent 12 }}
 {{- end }}
