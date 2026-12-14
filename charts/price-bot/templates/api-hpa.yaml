@@ -1,0 +1,23 @@
+{{- if and .Values.api.enabled .Values.api.hpa.enabled }}
+# Cần metrics-server (kubeadm không cài sẵn). Tính % CPU theo requests.cpu của container api.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: price-bot-api
+  labels:
+    {{- include "price-bot.labels" . | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: price-bot-api
+  minReplicas: {{ .Values.api.hpa.minReplicas }}
+  maxReplicas: {{ .Values.api.hpa.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ .Values.api.hpa.cpuUtilization }}
+{{- end }}

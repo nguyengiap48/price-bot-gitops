@@ -25,7 +25,10 @@ metadata:
     app: price-bot-api
     {{- include "price-bot.labels" . | nindent 4 }}
 spec:
+  {{- if not .Values.api.hpa.enabled }}
+  # HPA bật thì không đặt replicas, để ArgoCD không kéo số pod về giá trị cố định
   replicas: {{ .Values.api.replicas }}
+  {{- end }}
   strategy:
     type: RollingUpdate
     rollingUpdate:

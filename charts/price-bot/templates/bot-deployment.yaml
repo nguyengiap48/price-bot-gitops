@@ -43,5 +43,10 @@ spec:
           envFrom:
             - secretRef:
                 name: {{ .Values.secretName }}
+          env:
+            # Lệnh /watch: đẩy job cào sản phẩm mới vào redis-queue, gửi link "Lịch sử giá"
+            {{- include "price-bot.queueEnv" . | nindent 12 }}
+            - name: PUBLIC_BASE_URL
+              value: {{ .Values.publicBaseUrl | quote }}
           resources:
             {{- toYaml .Values.bot.resources | nindent 12 }}

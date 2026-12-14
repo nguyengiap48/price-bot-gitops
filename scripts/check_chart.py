@@ -200,6 +200,44 @@ def check_phase4_dashboard(expect) -> None:
     expect(names_used == DASHBOARD_METRICS, f"dashboard thiếu metric: {sorted(DASHBOARD_METRICS - names_used)}")
 
 
+def check_phase4_runtime(expect) -> None:
+    def container(doc: dict) -> dict:
+        return doc["spec"]["template"]["spec"]["containers"][0]
+
+    off = render("api.enabled=true", "api.hpa.enabled=false")
+    expect(("HorizontalPodAutoscaler", "price-bot-api") not in off, "HPA phải tắt khi api.hpa.enabled=false")
+    api_off = off.get(("Deployment", "price-bot-api"))
+    expect(api_off is not None and "replicas" in api_off["spec"], "HPA tắt thì Deployment api phải có replicas")
+
+    on = render("api.enabled=true", "api.hpa.enabled=true", "notifier.enabled=true",
+                "publicBaseUrl=http://pricebot.local:30080")
+    hpa = on.get(("HorizontalPodAutoscaler", "price-bot-api"))
+    expect(hpa is not None, "thiếu HPA price-bot-api")
+    if hpa:
+        expect(hpa["apiVersion"] == "autoscaling/v2", f"HPA phải autoscaling/v2: {hpa['apiVersion']}")
+        spec = hpa["spec"]
+        expect(spec["scaleTargetRef"] == {"apiVersion": "apps/v1", "kind": "Deployment", "name": "price-bot-api"},
+               f"HPA trỏ sai: {spec['scaleTargetRef']}")
+        expect((spec["minReplicas"], spec["maxReplicas"]) == (1, 3), "HPA min/max phải 1/3")
+        cpu = spec["metrics"][0]["resource"]
+        expect(cpu["name"] == "cpu" and cpu["target"]["averageUtilization"] == 70, f"HPA CPU sai: {cpu}")
+    api_on = on.get(("Deployment", "price-bot-api"))
+    expect(api_on is not None and "replicas" not in api_on["spec"],
+           "HPA bật thì Deployment api KHÔNG được có replicas (ArgoCD sẽ kéo số pod về)")
+
+    bot = on.get(("Deployment", "price-bot"))
+    expect(bot is not None, "thiếu Deployment price-bot (bot)")
+    if bot:
+        env = {e["name"]: e.get("value") for e in container(bot).get("env", [])}
+        expect("REDIS_QUEUE_URL" in env, "bot thiếu env REDIS_QUEUE_URL (lệnh /watch đẩy job cào)")
+        expect(env.get("PUBLIC_BASE_URL") == "http://pricebot.local:30080", "bot thiếu env PUBLIC_BASE_URL")
+
+    notifier = on.get(("Deployment", "price-bot-notifier"))
+    probe = (container(notifier).get("livenessProbe") or {}) if notifier else {}
+    cmd = " ".join((probe.get("exec") or {}).get("command", []))
+    expect("/tmp/notifier-alive" in cmd, f"notifier thiếu livenessProbe exec kiểm tra heartbeat: {probe}")
+
+
 def main() -> int:
     sys.stdout.reconfigure(encoding="utf-8")
     failures: list[str] = []
@@ -301,6 +339,7 @@ def main() -> int:
     check_phase2(on, expect)
     check_phase3(expect)
     check_phase4_dashboard(expect)
+    check_phase4_runtime(expect)
 
     for f in failures:
         print("FAIL:", f)

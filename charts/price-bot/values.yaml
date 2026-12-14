@@ -69,7 +69,13 @@ redisQueue:
 # FastAPI phục vụ website (python -m app.api, cổng 8080)
 api:
   enabled: true # bật sau khi image app có app.api đã được build
-  replicas: 1
+  replicas: 1 # bỏ qua khi hpa.enabled
+  # HPA theo CPU: CHỈ bật khi cụm có metrics-server (kiểm tra: kubectl top nodes). Xem README "HPA cho API".
+  hpa:
+    enabled: false
+    minReplicas: 1
+    maxReplicas: 3
+    cpuUtilization: 70
   resources:
     requests:
       cpu: "50m"
