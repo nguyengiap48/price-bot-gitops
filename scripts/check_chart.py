@@ -157,6 +157,49 @@ def check_phase3(expect) -> None:
         expect("notifications_sent_total" in expr and "unless" in expr, f"NotifierFailing expr sai: {expr}")
 
 
+DASHBOARD_METRICS = {
+    "product_crawl_total", "product_crawl_duration_seconds_bucket", "product_shop_failed", "product_shop_checked",
+    "crawl_queue_lag", "kube_deployment_status_replicas", "product_scheduler_last_run_timestamp_seconds",
+    "product_scheduler_enqueued", "notifications_sent_total", "http_requests_total",
+    "http_request_duration_seconds_bucket", "pricebot_commands_total",
+}
+PROMQL_WORDS = {"sum", "by", "rate", "increase", "histogram_quantile", "clamp_min", "time", "le", "shop", "result",
+                "status", "command", "namespace", "deployment", "price", "bot", "product", "worker"}
+
+
+def check_phase4_dashboard(expect) -> None:
+    import json
+    import re
+
+    off = render("grafanaDashboard.enabled=false")
+    expect(("ConfigMap", "price-bot-grafana-dashboard") not in off, "dashboard phải tắt khi grafanaDashboard.enabled=false")
+    on = render("grafanaDashboard.enabled=true")
+    cm = on.get(("ConfigMap", "price-bot-grafana-dashboard"))
+    expect(cm is not None, "thiếu ConfigMap price-bot-grafana-dashboard")
+    if not cm:
+        return
+    expect(cm["metadata"].get("namespace") == "monitoring", "ConfigMap dashboard phải ở namespace monitoring")
+    expect(cm["metadata"].get("labels", {}).get("grafana_dashboard") == "1", "thiếu nhãn grafana_dashboard: \"1\"")
+    try:
+        dash = json.loads(cm["data"]["product-tracker.json"])
+    except (KeyError, ValueError) as exc:
+        expect(False, f"JSON dashboard lỗi: {exc}")
+        return
+    expect(dash.get("uid") == "price-bot-product-tracker", f"uid dashboard sai: {dash.get('uid')}")
+    panels = dash.get("panels", [])
+    expect(len(panels) >= 10, f"dashboard cần >= 10 panel, có {len(panels)}")
+    for panel in panels:
+        ds = (panel.get("datasource") or {}).get("uid")
+        expect(ds == "${datasource}", f"panel {panel.get('title')!r} phải dùng datasource ${{datasource}}, đang là {ds!r}")
+        for target in panel.get("targets", []):
+            expr = re.sub(r'"[^"]*"', "", target.get("expr", ""))
+            names = {w for w in re.findall(r"[a-zA-Z_][a-zA-Z0-9_]*", expr) if not w.isdigit()}
+            unknown = names - DASHBOARD_METRICS - PROMQL_WORDS - {"m", "h", "d", "s"}
+            expect(not unknown, f"panel {panel.get('title')!r}: metric lạ {sorted(unknown)} trong {target.get('expr')}")
+    names_used = {n for p in panels for t in p.get("targets", []) for n in DASHBOARD_METRICS if n in t.get("expr", "")}
+    expect(names_used == DASHBOARD_METRICS, f"dashboard thiếu metric: {sorted(DASHBOARD_METRICS - names_used)}")
+
+
 def main() -> int:
     sys.stdout.reconfigure(encoding="utf-8")
     failures: list[str] = []
@@ -257,6 +300,7 @@ def main() -> int:
 
     check_phase2(on, expect)
     check_phase3(expect)
+    check_phase4_dashboard(expect)
 
     for f in failures:
         print("FAIL:", f)

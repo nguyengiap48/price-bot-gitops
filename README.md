@@ -55,6 +55,13 @@ Sau đó đặt `productWorker.keda.enabled: true` trong `values.yaml`. Khi cờ
 - `notifier.enabled: true` — gửi tin cảnh báo. Không cần secret mới: notifier dùng `BOT_TOKEN` trong `price-bot-secret`.
 - Session đăng nhập lưu trong bảng Postgres `sessions` (chỉ lưu hash), nằm sẵn trong backup hằng đêm.
 
+## Dashboard Grafana "Product tracker" (giai đoạn 4)
+- `templates/grafana-dashboard.yaml` tạo ConfigMap `price-bot-grafana-dashboard` ở namespace `monitoring`, nhãn
+  `grafana_dashboard: "1"`; sidecar của Grafana (kube-prometheus-stack) tự nạp, không phải import tay.
+- Nội dung nằm ở `charts/price-bot/dashboards/product-tracker.json`. Sửa dashboard trên Grafana xong muốn giữ lại thì
+  Export → JSON rồi chép đè file này (sửa trực tiếp trên Grafana sẽ bị ghi đè khi ConfigMap đổi).
+- Tắt bằng `grafanaDashboard.enabled: false`.
+
 ## Kiểm tra chart cục bộ
 ```bash
 python scripts/check_chart.py   # cần Docker + PyYAML; chạy helm lint/template và kiểm tra các ràng buộc
