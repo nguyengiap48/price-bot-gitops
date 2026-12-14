@@ -161,10 +161,11 @@ DASHBOARD_METRICS = {
     "product_crawl_total", "product_crawl_duration_seconds_bucket", "product_shop_failed", "product_shop_checked",
     "crawl_queue_lag", "kube_deployment_status_replicas", "product_scheduler_last_run_timestamp_seconds",
     "product_scheduler_enqueued", "notifications_sent_total", "http_requests_total",
-    "http_request_duration_seconds_bucket", "pricebot_commands_total",
+    "http_request_duration_highr_seconds_bucket", "pricebot_commands_total",
 }
 PROMQL_WORDS = {"sum", "by", "rate", "increase", "histogram_quantile", "clamp_min", "time", "le", "shop", "result",
-                "status", "command", "namespace", "deployment", "price", "bot", "product", "worker"}
+                "status", "command", "namespace", "deployment", "price", "bot", "product", "worker", "handler",
+                "metrics", "healthz", "readyz"}
 
 
 def check_phase4_dashboard(expect) -> None:
@@ -198,6 +199,10 @@ def check_phase4_dashboard(expect) -> None:
             expect(not unknown, f"panel {panel.get('title')!r}: metric lạ {sorted(unknown)} trong {target.get('expr')}")
     names_used = {n for p in panels for t in p.get("targets", []) for n in DASHBOARD_METRICS if n in t.get("expr", "")}
     expect(names_used == DASHBOARD_METRICS, f"dashboard thiếu metric: {sorted(DASHBOARD_METRICS - names_used)}")
+    # Final review M-2: p95 phải dùng histogram highr (bucket mặc định chỉ 0.1/0.5/1s); bỏ probe/scrape khỏi API
+    api_exprs = [t["expr"] for p in panels for t in p.get("targets", []) if "http_request" in t.get("expr", "")]
+    expect(all('handler!~"/metrics|/healthz|/readyz"' in e for e in api_exprs),
+           f"panel API phải loại /metrics, /healthz, /readyz: {api_exprs}")
 
 
 def check_phase4_runtime(expect) -> None:
