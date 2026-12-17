@@ -63,6 +63,20 @@ spec:
               value: {{ .Values.auth.botUsername | quote }}
             - name: COOKIE_SECURE
               value: {{ .Values.auth.cookieSecure | toString | quote }}
+            - name: SHOPEE_DAILY_PAGE_BUDGET
+              value: {{ .Values.shopee.dailyPageBudget | quote }}
+            - name: SHOPEE_MIN_PAGE_GAP_SECONDS
+              value: {{ .Values.shopee.minPageGapSeconds | quote }}
+            - name: SHOPEE_WATCH_INTERVAL_SECONDS
+              value: {{ .Values.shopee.watchIntervalSeconds | quote }}
+            - name: SHOPEE_WATCH_LIMIT
+              value: {{ .Values.shopee.watchLimit | quote }}
+            - name: AGENT_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.shopee.agentSecretName }}
+                  key: AGENT_TOKEN
+                  optional: true
           readinessProbe:
             httpGet:
               path: /readyz

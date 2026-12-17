@@ -86,6 +86,24 @@ Khi HPA bật, Deployment `price-bot-api` không còn trường `replicas` (đ�
 - Bot cần `REDIS_QUEUE_URL` (đẩy job cào sản phẩm mới) và `PUBLIC_BASE_URL` (link "Lịch sử giá"), chart đã thêm vào
   Deployment `price-bot`. Không cần secret mới.
 
+## Máy đọc Shopee (giai đoạn 5a)
+Shopee chặn mọi truy cập tự động, nên giá Shopee do một **máy đọc** gửi về: một máy Windows luôn bật, chạy Chrome
+thật đã đăng nhập tài khoản Shopee phụ, cài extension trong `price-bot-app/extension` (cách dựng: README của app).
+Phía cụm chỉ cần token cho máy đọc, đặt trong Secret riêng (không vào Git) và chỉ api đọc được:
+
+```bash
+# Trên VM. Sinh token, lưu lại để nhập vào extension (trang Tùy chọn)
+TOKEN=$(openssl rand -hex 32); echo "$TOKEN"
+kubectl -n price-bot create secret generic price-bot-agent --from-literal=AGENT_TOKEN="$TOKEN"
+kubectl -n price-bot rollout restart deploy/price-bot-api
+```
+- Chưa có Secret: `/api/agent/*` trả 404 (tính năng tắt), các sàn khác không bị ảnh hưởng.
+- Đổi token: `kubectl -n price-bot delete secret price-bot-agent`, tạo lại, restart api, nhập token mới vào extension.
+- Giới hạn (khối `shopee:` trong `values.yaml`): 400 trang/ngày, cách nhau ≥ 20 giây, mỗi sản phẩm đang theo dõi
+  đọc 3 giờ/lần (tự giãn khi nhiều sản phẩm), tối đa 5 sản phẩm Shopee/người.
+- Cảnh báo: `ShopeeAgentOffline` (không heartbeat > 30 phút), `ShopeeAgentBlocked` (captcha/mất đăng nhập > 10 phút).
+  Dashboard "Product tracker" có hàng **Shopee agent**. Bot cũng nhắn `ADMIN_CHAT_ID` khi máy đọc bị chặn.
+
 ## Kiểm tra chart cục bộ
 ```bash
 python scripts/check_chart.py   # cần Docker + PyYAML; chạy helm lint/template và kiểm tra các ràng buộc
