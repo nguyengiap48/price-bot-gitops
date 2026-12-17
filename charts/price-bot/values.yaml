@@ -1,7 +1,7 @@
 # Giá trị repository & tag sẽ được GitHub Actions bên price-bot-app tự động cập nhật ngay lần push đầu tiên
 image:
   repository: ghcr.io/nguyengiap48/price-bot-app
-  tag: b2422df
+  tag: 901e805
   pullPolicy: IfNotPresent
 # Tên Kubernetes Secret đã tạo thủ công trong namespace price-bot
 secretName: price-bot-secret
@@ -88,7 +88,7 @@ web:
   enabled: true # bật sau khi CI đã build image price-bot-web
   image:
     repository: ghcr.io/nguyengiap48/price-bot-web
-    tag: b2422df
+    tag: 901e805
   resources:
     requests:
       cpu: "10m"
@@ -155,7 +155,6 @@ notifier:
 grafanaDashboard:
   enabled: true
   namespace: monitoring
-
 # Máy đọc Shopee (extension Chrome trên một máy luôn bật). Token nằm trong Secret riêng, tạo ngoài Git
 # (README "Máy đọc Shopee"); chưa có Secret thì /api/agent/* trả 404 (tính năng tắt).
 shopee:
