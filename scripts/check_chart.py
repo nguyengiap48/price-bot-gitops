@@ -162,6 +162,8 @@ DASHBOARD_METRICS = {
     "crawl_queue_lag", "kube_deployment_status_replicas", "product_scheduler_last_run_timestamp_seconds",
     "product_scheduler_enqueued", "notifications_sent_total", "http_requests_total",
     "http_request_duration_highr_seconds_bucket", "pricebot_commands_total",
+    "shopee_agent_last_seen_timestamp_seconds", "shopee_agent_status", "shopee_agent_pages_today",
+    "shopee_watch_interval_seconds",
 }
 PROMQL_WORDS = {"sum", "by", "rate", "increase", "histogram_quantile", "clamp_min", "time", "le", "shop", "result",
                 "status", "command", "namespace", "deployment", "price", "bot", "product", "worker", "handler",
@@ -241,6 +243,44 @@ def check_phase4_runtime(expect) -> None:
     probe = (container(notifier).get("livenessProbe") or {}) if notifier else {}
     cmd = " ".join((probe.get("exec") or {}).get("command", []))
     expect("/tmp/notifier-alive" in cmd, f"notifier thiếu livenessProbe exec kiểm tra heartbeat: {probe}")
+
+
+def check_phase5a(expect) -> None:
+    import json
+
+    on = render("api.enabled=true")
+    api = on.get(("Deployment", "price-bot-api"))
+    expect(api is not None, "thiếu Deployment price-bot-api")
+    if api:
+        env = {e["name"]: e for e in api["spec"]["template"]["spec"]["containers"][0].get("env", [])}
+        for name, value in {"SHOPEE_DAILY_PAGE_BUDGET": "400", "SHOPEE_MIN_PAGE_GAP_SECONDS": "20",
+                            "SHOPEE_WATCH_INTERVAL_SECONDS": "10800", "SHOPEE_WATCH_LIMIT": "5"}.items():
+            expect(env.get(name, {}).get("value") == value, f"api thiếu env {name}={value}: {env.get(name)}")
+        ref = ((env.get("AGENT_TOKEN") or {}).get("valueFrom") or {}).get("secretKeyRef") or {}
+        expect(ref == {"name": "price-bot-agent", "key": "AGENT_TOKEN", "optional": True},
+               f"AGENT_TOKEN phải lấy từ Secret price-bot-agent (optional): {ref}")
+    for kind, name in on:
+        if kind == "Deployment" and name != "price-bot-api":
+            c = on[(kind, name)]["spec"]["template"]["spec"]["containers"][0]
+            expect("AGENT_TOKEN" not in env_names(c), f"{name} không được nhận AGENT_TOKEN")
+    values = (ROOT / "charts" / "price-bot" / "values.yaml").read_text(encoding="utf-8")
+    import re
+    expect(not re.search(r"(?im)^\s*(agent_?token|token)\s*:", values), "values.yaml không được chứa giá trị token")
+
+    rules = on.get(("PrometheusRule", "price-bot-alerts"))
+    alerts = {r.get("alert"): r for g in (rules or {}).get("spec", {}).get("groups", []) for r in g.get("rules", [])}
+    offline, blocked = alerts.get("ShopeeAgentOffline"), alerts.get("ShopeeAgentBlocked")
+    expect(offline is not None and "time() - shopee_agent_last_seen_timestamp_seconds > 1800" in offline["expr"]
+           and offline.get("for") == "5m", f"thiếu/sai ShopeeAgentOffline: {offline}")
+    expect(blocked is not None and 'shopee_agent_status{status=~"captcha|needs_login"} == 1' in blocked["expr"]
+           and blocked.get("for") == "10m", f"thiếu/sai ShopeeAgentBlocked: {blocked}")
+
+    cm = render("grafanaDashboard.enabled=true").get(("ConfigMap", "price-bot-grafana-dashboard"))
+    panels = json.loads(cm["data"]["product-tracker.json"])["panels"] if cm else []
+    expect(any(p.get("type") == "row" and p.get("title") == "Shopee agent" for p in panels), "dashboard thiếu hàng 'Shopee agent'")
+    exprs = " ".join(t.get("expr", "") for p in panels for t in p.get("targets", []))
+    for metric in ("shopee_agent_pages_today", "shopee_watch_interval_seconds", "shopee_agent_last_seen_timestamp_seconds"):
+        expect(metric in exprs, f"dashboard thiếu panel dùng {metric}")
 
 
 def main() -> int:
@@ -345,6 +385,7 @@ def main() -> int:
     check_phase3(expect)
     check_phase4_dashboard(expect)
     check_phase4_runtime(expect)
+    check_phase5a(expect)
 
     for f in failures:
         print("FAIL:", f)

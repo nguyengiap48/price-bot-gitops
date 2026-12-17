@@ -155,3 +155,12 @@ notifier:
 grafanaDashboard:
   enabled: true
   namespace: monitoring
+
+# Máy đọc Shopee (extension Chrome trên một máy luôn bật). Token nằm trong Secret riêng, tạo ngoài Git
+# (README "Máy đọc Shopee"); chưa có Secret thì /api/agent/* trả 404 (tính năng tắt).
+shopee:
+  agentSecretName: price-bot-agent
+  dailyPageBudget: 400
+  minPageGapSeconds: 20
+  watchIntervalSeconds: 10800
+  watchLimit: 5

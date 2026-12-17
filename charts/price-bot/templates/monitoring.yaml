@@ -58,6 +58,21 @@ spec:
             severity: warning
           annotations:
             summary: "Sàn {{ `{{ $labels.shop }}` }}: từ 50% sản phẩm cào lỗi trong 6 giờ qua (sàn đổi giao diện hoặc chặn bot?)"
+        - alert: ShopeeAgentOffline
+          # Scheduler đẩy lần heartbeat cuối của máy đọc (5 phút/lần). Chưa từng có heartbeat thì không có series.
+          expr: time() - shopee_agent_last_seen_timestamp_seconds > 1800
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Máy đọc Shopee mất kết nối hơn 30 phút (máy tắt, Chrome đóng hoặc sai URL/token) — giá Shopee đang đứng yên"
+        - alert: ShopeeAgentBlocked
+          expr: shopee_agent_status{status=~"captcha|needs_login"} == 1
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Máy đọc Shopee đang bị chặn ({{ `{{ $labels.status }}` }}): mở Chrome trên máy đọc, xử lý rồi bấm Tiếp tục trong extension"
         - alert: CrawlQueueLagGrowing
           expr: min_over_time(crawl_queue_lag[30m]) > 0 and delta(crawl_queue_lag[30m]) > 0
           for: 5m
